@@ -3,6 +3,8 @@ import { onMounted, ref } from 'vue'
 import MapViewer from './components/MapViewer.vue'
 import LayerSidebar from './components/LayerSidebar.vue'
 import FeaturePanel from './components/FeaturePanel.vue'
+import AiChatWidget from './components/AiChatWidget.vue'
+import AiResultPanel from './components/AiResultPanel.vue'
 import { DEFAULT_WMS_URL, fetchWmsCapabilities, normalizeWmsEndpoint } from './utils/wms.js'
 import { fetchLayerFeatureInfo } from './utils/featureInfo.js'
 
@@ -17,6 +19,7 @@ const featureResults = ref([])
 const featureLoading = ref(false)
 const featureMessage = ref('Hacé clic en el mapa para consultar atributos.')
 const lastPoint = ref(null)
+const aiResult = ref(null)
 
 const leftCollapsed = ref(false)
 const rightCollapsed = ref(false)
@@ -41,39 +44,49 @@ async function connectCatalog() {
   }
 }
 
-function addLayer({ name, title, endpoint: endpointOverride }) {
+function addLayer({ name, title, endpoint: endpointOverride, bbox }) {
   try {
     const endpoint = endpointOverride || normalizeWmsEndpoint(wmsUrl.value)
     const alreadyAdded = activeLayers.value.some(
       (layer) => layer.name === name && layer.endpoint === endpoint
     )
 
-    if (!name || alreadyAdded) return
+    if (!name || alreadyAdded) return null
 
     const id =
       typeof crypto !== 'undefined' && crypto.randomUUID
         ? crypto.randomUUID()
         : `${Date.now()}-${name}`
 
-    activeLayers.value.push({
+    const layer = {
       id,
       name,
       title: title || name,
       endpoint,
       visible: true,
-      opacity: 0.8
-    })
+      opacity: 0.8,
+      ...(bbox ? { bbox } : {})
+    }
+
+    activeLayers.value.push(layer)
+    return layer
   } catch (error) {
     catalogError.value = error.message || 'Ingresá una URL WMS válida.'
+    return null
   }
 }
 
 function addCatalogLayer(layer) {
-  addLayer({
+  const added = addLayer({
     name: layer.name,
     title: layer.title,
-    endpoint: catalogEndpoint.value || undefined
+    endpoint: catalogEndpoint.value || undefined,
+    bbox: layer.bbox
   })
+
+  if (added?.bbox) {
+    mapViewer.value?.fitBoundsToBbox?.(added.bbox)
+  }
 }
 
 function addManualLayer(name) {
@@ -96,6 +109,32 @@ function setLayerOpacity({ id, opacity }) {
   if (layer) {
     layer.opacity = opacity
   }
+}
+
+function handleAiResults(payload) {
+  aiResult.value = payload
+  rightCollapsed.value = false
+  scheduleInvalidateFallback()
+
+  const mapResults = []
+  for (const result of payload?.results || []) {
+    if (result?.geojson?.features?.length) {
+      mapResults.push({ title: result.title, geojson: result.geojson })
+    }
+    if (result?.referenceGeojson?.features?.length) {
+      mapResults.push({
+        title: `Referencia: ${result.title}`,
+        geojson: result.referenceGeojson,
+        reference: true
+      })
+    }
+  }
+  mapViewer.value?.showGeoJsonResults(mapResults)
+}
+
+function clearAiResults() {
+  aiResult.value = null
+  mapViewer.value?.clearGeoJsonResults()
 }
 
 function scheduleInvalidateFallback() {
@@ -200,7 +239,7 @@ onMounted(() => {
 <template>
   <div class="app">
     <header class="navbar">
-      <h1>Visor Geográfico - IDEJuy</h1>
+      <h1>Visor Geográfico - Corredor Bioceanico Capricornio CBC</h1>
       <span class="subtitle">Servicios OGC / WMS</span>
     </header>
 
@@ -240,6 +279,14 @@ onMounted(() => {
 
       <section class="map-area">
         <MapViewer ref="mapViewer" :active-layers="activeLayers" @map-click="handleMapClick" />
+        <AiChatWidget
+          :catalog-layers="catalogLayers"
+          :active-layers="activeLayers"
+          :catalog-endpoint="catalogEndpoint"
+          :wms-url="wmsUrl"
+          @ai-results="handleAiResults"
+          @clear-results="clearAiResults"
+        />
       </section>
 
       <aside
@@ -263,6 +310,7 @@ onMounted(() => {
             :message="featureMessage"
             :point="lastPoint"
           />
+          <AiResultPanel :result="aiResult" />
         </div>
       </aside>
     </main>

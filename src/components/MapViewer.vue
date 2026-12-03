@@ -14,9 +14,12 @@ const emit = defineEmits(['map-click'])
 const mapElement = ref(null)
 let map = null
 const wmsTileLayers = new Map()
+const geoJsonLayers = new Map()
 
 const ARGENMAP_URL =
   'https://wms.ign.gob.ar/geoserver/gwc/service/tms/1.0.0/capabaseargenmap@EPSG%3A3857@png/{z}/{x}/{-y}.png'
+const ARGENMAP_DARK_URL =
+  'https://wms.ign.gob.ar/geoserver/gwc/service/tms/1.0.0/argenmap_oscuro@EPSG%3A3857@png/{z}/{x}/{-y}.png'
 const GOOGLE_SATELLITE_URL = 'https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}'
 
 // Crea o actualiza las capas WMS activas sin recrear las que no cambiaron.
@@ -100,6 +103,68 @@ function invalidateSize() {
   map?.invalidateSize()
 }
 
+// Ajusta la vista para mostrar completo el bounding box EPSG:4326 de una capa.
+function fitBoundsToBbox(bbox) {
+  if (!map || !Array.isArray(bbox) || bbox.length !== 4) return
+
+  const [minX, minY, maxX, maxY] = bbox.map(Number)
+  if (![minX, minY, maxX, maxY].every(Number.isFinite)) return
+
+  const bounds = L.latLngBounds([minY, minX], [maxY, maxX])
+  if (bounds.isValid()) {
+    map.fitBounds(bounds.pad(0.05))
+  }
+}
+
+function clearGeoJsonResults() {
+  for (const layer of geoJsonLayers.values()) {
+    map?.removeLayer(layer)
+  }
+  geoJsonLayers.clear()
+}
+
+// Dibuja resultados WFS/GeoJSON del asistente IA con estilo semitransparente.
+function showGeoJsonResults(results = []) {
+  clearGeoJsonResults()
+  if (!map) return
+
+  let combinedBounds = null
+
+  results.forEach((result, index) => {
+    if (!result?.geojson?.features?.length) return
+
+    const color = result.reference ? '#64748b' : '#0f6cbd'
+    const layer = L.geoJSON(result.geojson, {
+      style: {
+        color,
+        weight: 2,
+        fillColor: color,
+        fillOpacity: result.reference ? 0.08 : 0.22
+      },
+      pointToLayer: (feature, latlng) =>
+        L.circleMarker(latlng, {
+          radius: result.reference ? 4 : 6,
+          weight: 1,
+          color: '#ffffff',
+          fillColor: color,
+          fillOpacity: result.reference ? 0.3 : 0.55
+        })
+    })
+
+    map.addLayer(layer)
+    geoJsonLayers.set(`${result.title || 'resultado'}-${index}`, layer)
+
+    const bounds = layer.getBounds()
+    if (bounds.isValid()) {
+      combinedBounds = combinedBounds ? combinedBounds.extend(bounds) : bounds
+    }
+  })
+
+  if (combinedBounds) {
+    map.fitBounds(combinedBounds.pad(0.1))
+  }
+}
+
 onMounted(() => {
   map = L.map(mapElement.value, {
     zoomControl: true
@@ -114,6 +179,12 @@ onMounted(() => {
     maxZoom: 18
   }).addTo(map)
 
+  const argenmapDark = L.tileLayer(ARGENMAP_DARK_URL, {
+    attribution: 'Instituto Geográfico Nacional (IGN) - Argenmap Oscuro',
+    minZoom: 3,
+    maxZoom: 18
+  })
+
   const googleSatellite = L.tileLayer(GOOGLE_SATELLITE_URL, {
     subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
     maxZoom: 20,
@@ -123,6 +194,7 @@ onMounted(() => {
   L.control.layers(
     {
       'IGN Argenmap': argenmap,
+      'IGN Argenmap Oscuro': argenmapDark,
       'Google Satellite': googleSatellite
     },
     null,
@@ -135,7 +207,7 @@ onMounted(() => {
 
 watch(() => props.activeLayers, syncWmsLayers, { deep: true })
 
-defineExpose({ invalidateSize })
+defineExpose({ invalidateSize, fitBoundsToBbox, showGeoJsonResults, clearGeoJsonResults })
 
 onBeforeUnmount(() => {
   if (!map) return

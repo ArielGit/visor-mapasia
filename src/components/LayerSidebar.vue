@@ -93,7 +93,7 @@ function handleLegendError(layer) {
 <template>
   <div class="sidebar">
     <section>
-      <h2>Servicio WMS</h2>
+      <h2>Servicio de Datos IDEJUY</h2>
       <div class="field">
         <label for="wms-url">URL del servicio</label>
         <input
@@ -116,7 +116,9 @@ function handleLegendError(layer) {
     </section>
 
     <section>
-      <h2>Capas del catálogo</h2>
+      <div class="catalog-section">
+
+      <h2>Capas del catálogo de datos</h2>
       <input
         v-model="search"
         class="search-input"
@@ -130,7 +132,7 @@ function handleLegendError(layer) {
       <div v-if="filteredCatalogLayers.length" class="catalog-list">
         <article v-for="layer in filteredCatalogLayers" :key="layer.name" class="catalog-item">
           <div class="catalog-title">{{ layer.title }}</div>
-          <div class="catalog-name">{{ layer.name }}</div>
+<!--           <div class="catalog-name">{{ layer.name }}</div> -->
           <button
             class="button small"
             :disabled="isLayerActive(layer)"
@@ -144,9 +146,10 @@ function handleLegendError(layer) {
       <p v-else-if="!catalogLoading" class="status">
         {{ catalogLayers.length ? 'No hay capas que coincidan con la búsqueda.' : 'Conectate para cargar el catálogo de capas.' }}
       </p>
+     </div> 
     </section>
 
-    <section>
+    <!-- <section>
       <h2 class="section-title">Agregar manualmente</h2>
       <div class="field">
         <label for="manual-layer-name">Nombre de capa</label>
@@ -168,6 +171,7 @@ function handleLegendError(layer) {
         Agregar capa manual
       </button>
     </section>
+    -->
 
     <section>
       <h2>Capas activas</h2>
@@ -178,7 +182,7 @@ function handleLegendError(layer) {
           <header>
             <div>
               <div class="active-title">{{ layer.title }}</div>
-              <div class="active-name">{{ layer.name }}</div>
+            <!--      <div class="active-name">{{ layer.name }}</div> -->
             </div>
             <button class="button danger small" @click="emit('remove-layer', layer.id)">
               Quitar
